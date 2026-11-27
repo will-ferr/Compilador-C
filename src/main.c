@@ -49,7 +49,15 @@ static char *ler_arquivo(const char *caminho)
     tamanho = ftell(arquivo);
     fseek(arquivo, 0, SEEK_SET);
 
+    if (tamanho < 0) {               /* não é um arquivo comum */
+        fclose(arquivo);
+        return NULL;
+    }
     conteudo = malloc(tamanho + 1);
+    if (!conteudo) {
+        fclose(arquivo);
+        return NULL;
+    }
     tamanho = (long)fread(conteudo, 1, tamanho, arquivo);
     conteudo[tamanho] = '\0';
     fclose(arquivo);

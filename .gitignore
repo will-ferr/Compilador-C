@@ -1,0 +1,12 @@
+# arquivos gerados pela compilação: cada pessoa gera os seus,
+# por isso nunca vão para o git (evita conflitos em arquivos binários)
+*.o
+*.obj
+*.exe
+compilador
+build/
+
+# configurações de editor/IDE
+.vscode/
+.idea/
+cmake-build-*/

@@ -1,44 +1,52 @@
-# Makefile - versão básica
+# Makefile
 #
 #   make          compila (gera o executável "compilador")
-#   make testes   roda os 4 arquivos de teste
+#   make testes   roda todos os arquivos de teste em testes/*/
 #   make limpar   apaga os arquivos gerados
 #
 # No Windows use "mingw32-make" no lugar de "make".
+#
+# Os arquivos .c são encontrados automaticamente (wildcard): quem criar um
+# novo .c dentro da pasta da sua fase NÃO precisa editar este Makefile.
 
 CC     = gcc
 CFLAGS = -std=c99 -Wall -Wextra
 
-# cada .c vira um .o, e os .o são juntados no executável
-OBJETOS = main.o lexer.o parser.o ast.o semantic.o tabela_simbolos.o erros.o
+# uma pasta por fase do compilador
+PASTAS   = src/lexico src/sintatico src/semantico src/erros
+FONTES   = src/main.c $(foreach p,$(PASTAS),$(wildcard $(p)/*.c))
+HEADERS  = $(foreach p,$(PASTAS),$(wildcard $(p)/*.h))
+INCLUDES = $(addprefix -I,$(PASTAS))
+
+TESTES = $(wildcard testes/valido/*.c) $(wildcard testes/lexico/*.c) \
+         $(wildcard testes/sintatico/*.c) $(wildcard testes/semantico/*.c)
 
 ifeq ($(OS),Windows_NT)
   EXECUTAVEL = compilador.exe
-  APAGAR     = del /Q *.o compilador.exe 2>nul
+  APAGAR     = del /Q compilador.exe 2>nul
   RODAR      = .\compilador.exe
   # se estiver usando o Git Bash (sh), os comandos são os do Linux
   ifneq ($(shell echo "x"),"x")
-    APAGAR = rm -f *.o compilador.exe
+    APAGAR = rm -f compilador.exe
     RODAR  = ./compilador.exe
   endif
 else
   EXECUTAVEL = compilador
-  APAGAR     = rm -f *.o compilador
+  APAGAR     = rm -f compilador
   RODAR      = ./compilador
 endif
 
-$(EXECUTAVEL): $(OBJETOS)
-	$(CC) $(CFLAGS) -o $(EXECUTAVEL) $(OBJETOS)
-
-%.o: %.c $(wildcard *.h)
-	$(CC) $(CFLAGS) -c $<
+$(EXECUTAVEL): $(FONTES) $(HEADERS)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $(EXECUTAVEL) $(FONTES)
 
 # o "-" na frente ignora o código de saída 1 (esperado nos testes com erro)
+define RODAR_TESTE
+-$(RODAR) $(1)
+
+endef
+
 testes: $(EXECUTAVEL)
-	-$(RODAR) testes/1_valido.c
-	-$(RODAR) testes/2_erro_lexico.c
-	-$(RODAR) testes/3_erro_sintatico.c
-	-$(RODAR) testes/4_erro_semantico.c
+	$(foreach t,$(TESTES),$(call RODAR_TESTE,$(t)))
 
 limpar:
 	-$(APAGAR)

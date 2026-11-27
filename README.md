@@ -73,32 +73,36 @@ programa faz sentido, usando a **tabela de símbolos**:
 
 ```powershell
 # 1. entrar na pasta do projeto
-cd "C:\Users\willi\OneDrive\Documentos\FUMEC\Compiladores\AAI_Basico"
+cd <pasta-do-projeto>
 
-# 2. colocar o gcc no PATH (o MinGW vem junto com o CLion)
-$env:Path = "D:\CLion 2026.2.1\bin\mingw\bin;" + $env:Path
+# 2. o gcc precisa estar no PATH (ex.: MinGW, que vem junto com o CLion)
+$env:Path = "<pasta-do-mingw>\bin;" + $env:Path
 
 # 3. compilar
 mingw32-make
 
 # 4. executar sobre um arquivo
-.\compilador.exe testes\1_valido.c
+.\compilador.exe testes\valido\1_valido.c
 ```
 
-Sem `make`, também funciona: `gcc -std=c99 -Wall -o compilador *.c`
+Sem `make`, também funciona:
+
+```sh
+gcc -std=c99 -Wall -Isrc/lexico -Isrc/sintatico -Isrc/semantico -Isrc/erros -o compilador src/main.c src/*/*.c
+```
 
 ### Linux / macOS
 
 ```sh
 make
-./compilador testes/1_valido.c
+./compilador testes/valido/1_valido.c
 ```
 
 ### Outros comandos
 
 | Comando | O que faz |
 |---------|-----------|
-| `make testes` (`mingw32-make testes`) | roda os 4 testes |
+| `make testes` (`mingw32-make testes`) | roda todos os testes de `testes/*/` |
 | `make limpar` (`mingw32-make limpar`) | apaga os arquivos gerados |
 
 ---
@@ -116,16 +120,49 @@ make
 
 ## 4. Organização dos arquivos
 
-| Arquivo | Função |
-|---------|--------|
-| `main.c` | lê o arquivo e chama as três fases em ordem |
-| `lexer.c` / `.h` | **análise léxica**: transforma texto em tokens |
-| `parser.c` / `.h` | **análise sintática**: transforma tokens em árvore |
-| `ast.c` / `.h` | estrutura da árvore (criar, imprimir e liberar nós) |
-| `semantic.c` / `.h` | **análise semântica**: percorre a árvore verificando o significado |
-| `tabela_simbolos.c` / `.h` | tabela hash + pilha de escopos |
-| `erros.c` / `.h` | guarda e imprime a tabela de erros |
-| `testes/` | arquivos de teste |
+```
+src/
+├── main.c                     lê o arquivo e chama as três fases em ordem
+├── lexico/
+│   └── lexer.c / .h           análise léxica: transforma texto em tokens
+├── sintatico/
+│   ├── parser.c / .h          análise sintática: transforma tokens em árvore
+│   └── ast.c / .h             estrutura da árvore (criar, imprimir e liberar nós)
+├── semantico/
+│   ├── semantic.c / .h        análise semântica: verifica o significado
+│   └── tabela_simbolos.c / .h tabela hash + pilha de escopos
+└── erros/
+    └── erros.c / .h           guarda e imprime a tabela de erros
+testes/
+├── valido/                    programas que devem passar nas 3 fases
+├── lexico/                    programas com erros léxicos
+├── sintatico/                 programas com erros sintáticos
+└── semantico/                 programas com erros semânticos
+```
+
+### Divisão do trabalho no git (sem conflitos)
+
+Cada pessoa cuida de **uma pasta** e só altera arquivos dentro dela:
+
+| Parte | Pasta do código | Pasta dos testes |
+|-------|-----------------|------------------|
+| Análise léxica | `src/lexico/` | `testes/lexico/` |
+| Análise sintática (+ AST) | `src/sintatico/` | `testes/sintatico/` |
+| Análise semântica (+ tabela de símbolos) | `src/semantico/` | `testes/semantico/` |
+| Erros + programa principal (`main.c`, Makefile, README) | `src/erros/`, `src/main.c` | `testes/valido/` |
+
+Regras para evitar conflitos:
+
+1. Cada pessoa trabalha em uma *branch* própria (`git switch -c lexico`, `sintatico`...)
+   e abre um *pull request* para a `main`.
+2. Antes de começar, atualize: `git pull origin main`.
+3. Os arquivos `.h` são a "interface" entre as fases. Se precisar mudar a
+   assinatura de uma função usada por outra fase, combine com o grupo antes.
+4. O Makefile encontra os `.c` sozinho: criar um arquivo novo na sua pasta não
+   exige editar o Makefile. Para criar um teste, basta colocar o `.c` na pasta
+   de testes da sua fase.
+5. Arquivos gerados (`*.o`, `compilador`, `compilador.exe`) estão no
+   `.gitignore` e nunca devem ser enviados.
 
 ### Estruturas de dados usadas (todas feitas à mão)
 
@@ -231,10 +268,10 @@ Avisos (não impedem a compilação): guardar `float` em `int` e função não-v
 
 | Arquivo | Resultado esperado |
 |---------|--------------------|
-| `testes/1_valido.c` | passa nas 3 fases |
-| `testes/2_erro_lexico.c` | 6 erros léxicos |
-| `testes/3_erro_sintatico.c` | 5 erros sintáticos |
-| `testes/4_erro_semantico.c` | 11 erros semânticos e 1 aviso |
+| `testes/valido/1_valido.c` | passa nas 3 fases |
+| `testes/lexico/2_erro_lexico.c` | 6 erros léxicos |
+| `testes/sintatico/3_erro_sintatico.c` | 5 erros sintáticos |
+| `testes/semantico/4_erro_semantico.c` | 11 erros semânticos e 1 aviso |
 
 ## 8. Limitações
 
