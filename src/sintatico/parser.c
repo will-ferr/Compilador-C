@@ -318,7 +318,8 @@ static No *declaracao(void)
 
     if (!verificar(T_ID)) {
         erro_sintatico(atual()->linha, atual()->coluna,
-                       "esperado o nome da variável, mas encontrado '%s'", atual()->lexema);
+                       "esperado o nome da variável, mas encontrado '%s'",
+                       verificar(T_FIM) ? "fim do arquivo" : atual()->lexema);
         return NULL;
     }
     no = criar_no(NO_DECLARACAO, atual()->lexema, linha);
