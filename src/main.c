@@ -137,6 +137,7 @@ int main(int argc, char *argv[])
     liberar_arvore(arvore);
     liberar_tabela_simbolos();
     liberar_tokens(&tokens);
+    liberar_erros();
     free(codigo);
 
     /* código de saída: 0 = sem erros, 1 = com erros */

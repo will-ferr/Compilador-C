@@ -19,5 +19,6 @@ int contar_erros(const char *fase);
 int contar_avisos(void);
 
 void imprimir_tabela_erros(void);
+void liberar_erros(void);
 
 #endif
