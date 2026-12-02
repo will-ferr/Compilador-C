@@ -1,24 +1,20 @@
 /*
- * tabela_simbolos.h - TABELA DE SÍMBOLOS com ESCOPOS
+ * tabela_simbolos.h - Tabela de símbolos com escopos.
  *
- * Guarda tudo o que foi declarado (variáveis, parâmetros e funções) e
- * em qual escopo. Cada escopo é uma TABELA HASH, e os escopos formam uma
- * PILHA:
+ * Cada escopo é uma tabela hash; os escopos formam uma pilha:
  *
- *      topo ->  [ bloco do if ]      nível 2
- *               [ função main ]      nível 1
- *               [ global      ]      nível 0
+ *      topo ->  [ bloco do if ]   nível 2
+ *               [ função main ]   nível 1
+ *               [ global      ]   nível 0
  *
- *  - entrar em um bloco  = empilhar um escopo novo
- *  - sair do bloco       = desempilhar (as variáveis dele deixam de existir)
- *  - procurar um nome    = do topo para baixo (o mais interno vence)
+ * A busca vai do topo para baixo, então o escopo mais interno vence.
  */
 #ifndef TABELA_SIMBOLOS_H
 #define TABELA_SIMBOLOS_H
 
 #include "ast.h"
 
-#define TAMANHO_HASH 31   /* número de "gavetas" de cada tabela hash */
+#define TAMANHO_HASH 31
 #define MAX_PARAMETROS 16
 
 typedef enum { VARIAVEL, PARAMETRO, FUNCAO } Categoria;
@@ -26,25 +22,25 @@ typedef enum { VARIAVEL, PARAMETRO, FUNCAO } Categoria;
 typedef struct Simbolo {
     char nome[64];
     Categoria categoria;
-    Tipo tipo;                 /* tipo da variável ou tipo de retorno da função */
+    Tipo tipo;                 /* em funções, o tipo de retorno */
     int linha;
-    int nivel;                 /* profundidade do escopo */
-    char escopo[64];           /* nome do escopo: "global", "main", ... */
+    int nivel;
+    char escopo[64];
 
-    /* usados só por funções */
+    /* só para funções */
     Tipo parametros[MAX_PARAMETROS];
     int qtd_parametros;
-    int aceita_mais_argumentos;   /* 1 para o printf (quantidade variável) */
-    int predefinida;              /* 1 = função da biblioteca (não é impressa) */
+    int aceita_mais_argumentos;   /* printf */
+    int predefinida;              /* não aparece na tabela impressa */
 
-    struct Simbolo *proximo;   /* próximo símbolo na mesma gaveta da hash */
+    struct Simbolo *proximo;   /* próximo na mesma posição da hash */
 } Simbolo;
 
 typedef struct Escopo {
     Simbolo *tabela[TAMANHO_HASH];
     char nome[64];
     int nivel;
-    struct Escopo *anterior;   /* escopo de baixo na pilha */
+    struct Escopo *anterior;
 } Escopo;
 
 void entrar_escopo(const char *nome);

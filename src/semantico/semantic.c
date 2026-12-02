@@ -1,22 +1,12 @@
 /*
- * semantic.c - ANÁLISE SEMÂNTICA (3ª fase)
+ * semantic.c - Análise semântica: percorre a AST com a tabela de símbolos.
  *
- * Percorre a árvore recursivamente (como o imprimir_arvore) e, em cada nó,
- * faz as verificações:
- *
- *   1. Declaração antes do uso      -> buscar_simbolo() não encontra o nome
- *   2. Compatibilidade de tipos     -> analisar_expressao() calcula o tipo de
- *                                      cada expressão e compara
- *   3. Redeclaração no mesmo escopo -> buscar_no_escopo_atual() já encontra
- *   4. Escopos (blocos aninhados)   -> entrar_escopo() / sair_escopo()
- *   5. Chamadas de função           -> quantidade e tipo dos argumentos
- *
- * Regras de tipo adotadas (simplificadas):
- *   - int, float e char são NUMÉRICOS e podem ser misturados em contas;
- *     se algum operando for float, o resultado é float; senão é int.
- *   - guardar um float em um int é permitido, mas gera AVISO (perde a parte decimal).
- *   - texto ("...") só pode ser passado como argumento (ex.: printf).
- *   - uma função void não produz valor.
+ * Regras de tipo (simplificadas):
+ *   - int, float e char são numéricos e se misturam em contas; com algum
+ *     float o resultado é float, senão int.
+ *   - float guardado em int é permitido, mas gera aviso.
+ *   - texto ("...") só pode ser argumento (ex.: printf).
+ *   - função void não produz valor.
  */
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +16,7 @@
 #include "erros.h"
 
 static int erros;
-static Tipo retorno_esperado;     /* tipo de retorno da função sendo analisada */
+static Tipo retorno_esperado;
 static char funcao_atual[64];
 static int achou_return;
 
@@ -46,16 +36,16 @@ static int eh_numerico(Tipo t)
     return t == TIPO_INT || t == TIPO_FLOAT || t == TIPO_CHAR;
 }
 
-/* Verifica se um valor do tipo 'origem' pode ser guardado em 'destino'.
- * 'contexto' descreve onde isso acontece, para a mensagem de erro. */
+/* Verifica se um valor 'origem' pode ser guardado em 'destino'.
+ * 'contexto' entra na mensagem: "atribuição a 'x'", "argumento 2 de 'f'"... */
 static void verificar_atribuicao(Tipo destino, Tipo origem, int linha, const char *contexto)
 {
-    if (destino == TIPO_ERRO || origem == TIPO_ERRO) return; /* erro já foi reportado */
+    if (destino == TIPO_ERRO || origem == TIPO_ERRO) return;   /* já reportado */
 
     if (origem == TIPO_VOID) {
         erro_semantico(linha, "%s: a função chamada é void e não devolve valor", contexto);
     } else if (destino == origem) {
-        return; /* mesmo tipo: tudo certo */
+        return;
     } else if (eh_numerico(destino) && eh_numerico(origem)) {
         if (origem == TIPO_FLOAT)
             registrar_aviso("Semântico", linha, 0,
@@ -67,13 +57,10 @@ static void verificar_atribuicao(Tipo destino, Tipo origem, int linha, const cha
     }
 }
 
-/* ================================================================== */
-/* EXPRESSÕES: calcula e devolve o tipo de cada expressão              */
-/* ================================================================== */
+/* EXPRESSÕES: cada função devolve o tipo da expressão */
 
 static Tipo analisar_expressao(No *no);
 
-/* Chamada de função: f(a, b) */
 static Tipo analisar_chamada(No *no)
 {
     Simbolo *f = buscar_simbolo(no->texto);
@@ -81,7 +68,6 @@ static Tipo analisar_chamada(No *no)
     int i, qtd_args = no->qtd_filhos;
     char contexto[128];
 
-    /* primeiro calcula o tipo de cada argumento */
     for (i = 0; i < qtd_args; i++) {
         Tipo t = analisar_expressao(no->filhos[i]);
         if (i < 64) tipos_args[i] = t;
@@ -97,22 +83,19 @@ static Tipo analisar_chamada(No *no)
         return TIPO_ERRO;
     }
 
-    /* ARIDADE: quantidade de argumentos */
     if (qtd_args < f->qtd_parametros ||
         (qtd_args > f->qtd_parametros && !f->aceita_mais_argumentos)) {
         erro_semantico(no->linha, "função '%s' espera %d argumento(s), mas recebeu %d",
                        no->texto, f->qtd_parametros, qtd_args);
     }
 
-    /* TIPOS: cada argumento comparado com o parâmetro correspondente */
     for (i = 0; i < qtd_args && i < f->qtd_parametros && i < 64; i++) {
         snprintf(contexto, sizeof contexto, "argumento %d de '%.60s'", i + 1, no->texto);
         verificar_atribuicao(f->parametros[i], tipos_args[i], no->linha, contexto);
     }
-    return f->tipo; /* o tipo da chamada é o tipo de retorno da função */
+    return f->tipo;
 }
 
-/* Operação binária: a + b, a < b, a && b ... */
 static Tipo analisar_operacao(No *no)
 {
     Tipo esq = analisar_expressao(no->filhos[0]);
@@ -132,12 +115,11 @@ static Tipo analisar_operacao(No *no)
         return TIPO_ERRO;
     }
 
-    /* comparações e lógicos (<, ==, &&...) resultam em int (0 ou 1) */
+    /* comparações e lógicos resultam em int (0 ou 1) */
     if (strcmp(op, "+") != 0 && strcmp(op, "-") != 0 && strcmp(op, "*") != 0 &&
         strcmp(op, "/") != 0 && strcmp(op, "%") != 0)
         return TIPO_INT;
 
-    /* contas: float se algum lado for float, senão int */
     if (esq == TIPO_FLOAT || dir == TIPO_FLOAT) return TIPO_FLOAT;
     return TIPO_INT;
 }
@@ -183,7 +165,7 @@ static Tipo analisar_expressao(No *no)
         t = analisar_operacao(no);
         break;
 
-    case NO_OP_UNARIA:  /* -x  ou  !x */
+    case NO_OP_UNARIA:
         t = analisar_expressao(no->filhos[0]);
         if (t != TIPO_ERRO && !eh_numerico(t)) {
             erro_semantico(no->linha, "operador '%s' não pode ser usado com %s", no->texto, nome_do_tipo(t));
@@ -193,7 +175,7 @@ static Tipo analisar_expressao(No *no)
         }
         break;
 
-    case NO_INCREMENTO: /* x++  ou  x-- */
+    case NO_INCREMENTO:
         t = analisar_expressao(no->filhos[0]);
         if (t != TIPO_ERRO && !eh_numerico(t)) {
             erro_semantico(no->linha, "'%s' não pode ser usado com %s", no->texto, nome_do_tipo(t));
@@ -209,13 +191,11 @@ static Tipo analisar_expressao(No *no)
         break;
     }
 
-    no->tipo_calculado = t;   /* guarda o tipo na árvore (aparece na impressão) */
+    no->tipo_calculado = t;   /* aparece na impressão da árvore */
     return t;
 }
 
-/* ================================================================== */
-/* COMANDOS                                                            */
-/* ================================================================== */
+/* COMANDOS */
 
 static void analisar_comando(No *no);
 
@@ -226,14 +206,13 @@ static void analisar_declaracao(No *no)
     if (no->tipo_declarado == TIPO_VOID)
         erro_semantico(no->linha, "variável '%s' não pode ser do tipo void", no->texto);
 
-    if (no->qtd_filhos > 0) {   /* tem valor inicial: int x = ...; */
+    if (no->qtd_filhos > 0) {
         char contexto[128];
         Tipo valor = analisar_expressao(no->filhos[0]);
         snprintf(contexto, sizeof contexto, "inicialização de '%.60s'", no->texto);
         verificar_atribuicao(no->tipo_declarado, valor, no->linha, contexto);
     }
 
-    /* REDECLARAÇÃO: o nome já existe NESTE escopo? */
     anterior = buscar_no_escopo_atual(no->texto);
     if (anterior) {
         erro_semantico(no->linha, "'%s' já foi declarado neste escopo (na linha %d)",
@@ -243,7 +222,6 @@ static void analisar_declaracao(No *no)
     inserir_simbolo(no->texto, VARIAVEL, no->tipo_declarado, no->linha);
 }
 
-/* A condição de if/while/for precisa ser numérica (0 = falso). */
 static void analisar_condicao(No *cond, const char *comando)
 {
     Tipo t = analisar_expressao(cond);
@@ -252,7 +230,7 @@ static void analisar_condicao(No *cond, const char *comando)
                        comando, nome_do_tipo(t));
 }
 
-/* Nome legível para o escopo de um bloco, ex.: "main/bloco L12" */
+/* Nome legível para o escopo, ex.: "main/bloco L12" */
 static void entrar_escopo_bloco(const char *tipo, int linha)
 {
     char nome[64];
@@ -270,7 +248,7 @@ static void analisar_comando(No *no)
         analisar_declaracao(no);
         break;
 
-    case NO_BLOCO:   /* { ... } cria um escopo novo */
+    case NO_BLOCO:
         entrar_escopo_bloco("bloco", no->linha);
         for (i = 0; i < no->qtd_filhos; i++)
             analisar_comando(no->filhos[i]);
@@ -279,8 +257,8 @@ static void analisar_comando(No *no)
 
     case NO_IF:
         analisar_condicao(no->filhos[0], "if");
-        analisar_comando(no->filhos[1]);                       /* então */
-        if (no->qtd_filhos > 2) analisar_comando(no->filhos[2]); /* senão */
+        analisar_comando(no->filhos[1]);
+        if (no->qtd_filhos > 2) analisar_comando(no->filhos[2]);
         break;
 
     case NO_WHILE:
@@ -288,7 +266,7 @@ static void analisar_comando(No *no)
         analisar_comando(no->filhos[1]);
         break;
 
-    case NO_FOR:     /* a variável declarada no for só existe dentro dele */
+    case NO_FOR:   /* variável declarada no for só existe dentro dele */
         entrar_escopo_bloco("for", no->linha);
         if (no->filhos[0]->tipo == NO_DECLARACAO)
             analisar_declaracao(no->filhos[0]);
@@ -326,24 +304,21 @@ static void analisar_comando(No *no)
     }
 }
 
-/* ================================================================== */
-/* FUNÇÕES                                                             */
-/* ================================================================== */
+/* FUNÇÕES */
 
 static void analisar_funcao(No *no)
 {
     Simbolo *f, *anterior;
-    No *corpo = no->filhos[no->qtd_filhos - 1];  /* o corpo é o último filho */
-    int qtd_params = no->qtd_filhos - 1;         /* os outros são parâmetros */
+    No *corpo = no->filhos[no->qtd_filhos - 1];   /* corpo = último filho */
+    int qtd_params = no->qtd_filhos - 1;
     int i;
 
-    /* o vetor de parâmetros do símbolo tem tamanho fixo */
     if (qtd_params > MAX_PARAMETROS) {
         erro_semantico(no->linha, "a função '%s' tem %d parâmetros (o máximo é %d)",
                        no->texto, qtd_params, MAX_PARAMETROS);
     }
 
-    /* registra a função no escopo global (antes do corpo: permite recursão) */
+    /* registrada antes do corpo, para permitir recursão */
     anterior = buscar_no_escopo_atual(no->texto);
     if (anterior) {
         erro_semantico(no->linha, "'%s' já foi declarado (na linha %d)", no->texto, anterior->linha);
@@ -358,7 +333,6 @@ static void analisar_funcao(No *no)
     retorno_esperado = no->tipo_declarado;
     achou_return = 0;
 
-    /* escopo da função: parâmetros + variáveis do corpo */
     entrar_escopo(no->texto);
     for (i = 0; i < qtd_params; i++) {
         No *p = no->filhos[i];
@@ -369,8 +343,8 @@ static void analisar_funcao(No *no)
         else
             inserir_simbolo(p->texto, PARAMETRO, p->tipo_declarado, p->linha);
     }
-    /* Os comandos do corpo ficam no MESMO escopo dos parâmetros (regra do C),
-     * por isso analisamos os filhos do bloco direto, sem criar outro escopo. */
+    /* Como em C, o corpo fica no MESMO escopo dos parâmetros: os comandos
+     * são analisados direto, sem abrir outro escopo para o bloco. */
     for (i = 0; i < corpo->qtd_filhos; i++)
         analisar_comando(corpo->filhos[i]);
     sair_escopo();
@@ -378,10 +352,6 @@ static void analisar_funcao(No *no)
     if (retorno_esperado != TIPO_VOID && !achou_return && strcmp(no->texto, "main") != 0)
         registrar_aviso("Semântico", no->linha, 0, "a função '%s' não tem comando return", no->texto);
 }
-
-/* ------------------------------------------------------------------ */
-/* Ponto de entrada                                                    */
-/* ------------------------------------------------------------------ */
 
 int analisar_semantico(No *programa)
 {
@@ -392,8 +362,7 @@ int analisar_semantico(No *programa)
     snprintf(funcao_atual, sizeof funcao_atual, "global");
     entrar_escopo("global");
 
-    /* printf não é declarado no arquivo (vem do #include <stdio.h>),
-     * então o registramos aqui: printf(texto, ...) devolve int. */
+    /* printf vem do #include <stdio.h>: registrado como int printf(texto, ...) */
     printf_sim = inserir_simbolo("printf", FUNCAO, TIPO_INT, 0);
     printf_sim->parametros[0] = TIPO_TEXTO;
     printf_sim->qtd_parametros = 1;
@@ -405,7 +374,7 @@ int analisar_semantico(No *programa)
         if (item->tipo == NO_FUNCAO)
             analisar_funcao(item);
         else
-            analisar_declaracao(item);   /* variável global */
+            analisar_declaracao(item);
     }
 
     sair_escopo();
