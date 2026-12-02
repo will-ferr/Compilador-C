@@ -1,18 +1,7 @@
 /*
- * lexer.c - ANÁLISE LÉXICA (1ª fase)
- *
- * Ideia geral: olhamos o caractere atual e decidimos que tipo de token
- * está começando:
- *
- *   letra ou '_'   -> identificador ou palavra-chave   (ler_identificador)
- *   dígito         -> número inteiro ou real           (ler_numero)
- *   aspas  "       -> texto (string)                   (ler_texto)
- *   apóstrofo '    -> caractere                        (ler_caractere)
- *   // ou / *      -> comentário
- *   #              -> diretiva (#include), ignorada
- *   outro          -> operador ou delimitador          (ler_operador)
- *
- * Se nada servir, é um ERRO LÉXICO (ex.: '@'), registrado com linha e coluna.
+ * lexer.c - Análise léxica: transforma o texto do arquivo em tokens.
+ * O primeiro caractere decide o tipo de token; o que não se encaixa em
+ * nenhum vira erro léxico.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,26 +10,21 @@
 #include "lexer.h"
 #include "erros.h"
 
-/* ------------------------------------------------------------------ */
-/* Estado do scanner (variáveis globais deste arquivo)                 */
-/* ------------------------------------------------------------------ */
+static const char *codigo;
+static int pos;
+static int linha, coluna;
+static ListaTokens lista;
 
-static const char *codigo;   /* texto do arquivo-fonte */
-static int pos;              /* posição do caractere atual */
-static int linha, coluna;    /* posição atual para mensagens de erro */
-static ListaTokens lista;    /* tokens produzidos */
-
-/* Tabela de símbolos inicial: cada identificador distinto encontrado. */
-#define MAX_IDENTIFICADORES 500
+/* Tabela de símbolos inicial: cada identificador distinto (vetor dinâmico). */
 typedef struct {
     char nome[64];
-    int linha;           /* primeira vez que apareceu */
+    int linha;           /* primeira ocorrência */
     int ocorrencias;
 } EntradaInicial;
-static EntradaInicial tabela_inicial[MAX_IDENTIFICADORES];
+static EntradaInicial *tabela_inicial = NULL;
 static int qtd_identificadores = 0;
+static int cap_identificadores = 0;
 
-/* Palavras-chave da linguagem e o token de cada uma. */
 static const struct {
     const char *palavra;
     TipoToken tipo;
@@ -51,14 +35,9 @@ static const struct {
 };
 #define QTD_PALAVRAS_CHAVE (int)(sizeof palavras_chave / sizeof palavras_chave[0])
 
-/* ------------------------------------------------------------------ */
-/* Funções básicas de leitura                                          */
-/* ------------------------------------------------------------------ */
-
 static char atual(void)  { return codigo[pos]; }
 static char proximo(void) { return codigo[pos] ? codigo[pos + 1] : '\0'; }
 
-/* Anda um caractere, atualizando linha e coluna. */
 static void avancar(void)
 {
     if (codigo[pos] == '\0') return;
@@ -66,19 +45,19 @@ static void avancar(void)
         linha++;
         coluna = 1;
     } else if ((codigo[pos] & 0xC0) != 0x80) {
-        /* letras acentuadas ocupam 2 bytes em UTF-8; só o 1º conta como coluna */
+        /* em UTF-8 uma letra acentuada tem 2 bytes; só o 1º conta como coluna */
         coluna++;
     }
     pos++;
 }
 
-/* Cria um token com o texto que vai de 'inicio' até a posição atual. */
+/* Cria um token com o texto de 'inicio' até a posição atual. */
 static void adicionar_token(TipoToken tipo, int inicio, int lin, int col)
 {
     Token *t;
     int tamanho = pos - inicio;
 
-    if (lista.quantidade == lista.capacidade) { /* vetor cheio: dobra o tamanho */
+    if (lista.quantidade == lista.capacidade) {
         lista.capacidade = lista.capacidade ? lista.capacidade * 2 : 64;
         lista.itens = realloc(lista.itens, lista.capacidade * sizeof(Token));
     }
@@ -86,34 +65,37 @@ static void adicionar_token(TipoToken tipo, int inicio, int lin, int col)
     t->tipo = tipo;
     t->linha = lin;
     t->coluna = col;
-    if (tamanho > 255) tamanho = 255;          /* corta lexemas muito longos */
+    if (tamanho > 255) tamanho = 255;
     memcpy(t->lexema, codigo + inicio, tamanho);
     t->lexema[tamanho] = '\0';
 }
 
-/* Guarda o identificador na tabela de símbolos inicial (sem repetir). */
 static void registrar_identificador(const char *nome, int lin)
 {
     int i;
+    EntradaInicial *e;
+
     for (i = 0; i < qtd_identificadores; i++) {
         if (strcmp(tabela_inicial[i].nome, nome) == 0) {
             tabela_inicial[i].ocorrencias++;
             return;
         }
     }
-    if (qtd_identificadores < MAX_IDENTIFICADORES) {
-        snprintf(tabela_inicial[qtd_identificadores].nome, 64, "%s", nome);
-        tabela_inicial[qtd_identificadores].linha = lin;
-        tabela_inicial[qtd_identificadores].ocorrencias = 1;
-        qtd_identificadores++;
+    if (qtd_identificadores == cap_identificadores) {
+        EntradaInicial *novo;
+        int nova_cap = cap_identificadores ? cap_identificadores * 2 : 64;
+        novo = realloc(tabela_inicial, nova_cap * sizeof(EntradaInicial));
+        if (!novo) return;
+        tabela_inicial = novo;
+        cap_identificadores = nova_cap;
     }
+    e = &tabela_inicial[qtd_identificadores++];
+    snprintf(e->nome, sizeof e->nome, "%s", nome);
+    e->linha = lin;
+    e->ocorrencias = 1;
 }
 
-/* ------------------------------------------------------------------ */
-/* Reconhecedores de cada tipo de token                                */
-/* ------------------------------------------------------------------ */
-
-/* identificador:  (letra | _) { letra | dígito | _ }  */
+/* identificador: (letra | _) { letra | dígito | _ } */
 static void ler_identificador(int inicio, int lin, int col)
 {
     int i;
@@ -123,7 +105,6 @@ static void ler_identificador(int inicio, int lin, int col)
         avancar();
     adicionar_token(T_ID, inicio, lin, col);
 
-    /* Se o texto for uma palavra-chave, troca o tipo do token. */
     t = &lista.itens[lista.quantidade - 1];
     for (i = 0; i < QTD_PALAVRAS_CHAVE; i++) {
         if (strcmp(t->lexema, palavras_chave[i].palavra) == 0) {
@@ -134,8 +115,8 @@ static void ler_identificador(int inicio, int lin, int col)
     registrar_identificador(t->lexema, lin);
 }
 
-/* número inteiro:  dígito { dígito }
- * número real:     dígito { dígito } '.' dígito { dígito }          */
+/* inteiro: dígito { dígito }
+ * real:    dígito { dígito } '.' dígito { dígito } [ 'f' ] */
 static void ler_numero(int inicio, int lin, int col)
 {
     TipoToken tipo = T_NUM_INT;
@@ -144,13 +125,13 @@ static void ler_numero(int inicio, int lin, int col)
 
     if (atual() == '.' && isdigit((unsigned char)proximo())) {
         tipo = T_NUM_REAL;
-        avancar(); /* o ponto */
+        avancar();
         while (isdigit((unsigned char)atual())) avancar();
     }
     if (tipo == T_NUM_REAL && (atual() == 'f' || atual() == 'F'))
-        avancar(); /* sufixo opcional: 2.5f */
+        avancar();
 
-    /* Letra ou ponto grudado no número: "12abc", "1.2.3" -> erro léxico */
+    /* letra ou ponto grudado no número ("12abc", "1.2.3") é erro */
     if (isalpha((unsigned char)atual()) || atual() == '_' || atual() == '.') {
         while (isalnum((unsigned char)atual()) || atual() == '_' || atual() == '.')
             avancar();
@@ -162,35 +143,35 @@ static void ler_numero(int inicio, int lin, int col)
     adicionar_token(tipo, inicio, lin, col);
 }
 
-/* texto:  '"' { qualquer caractere exceto '"' ou quebra de linha } '"' */
+/* texto: '"' { caractere exceto '"' ou quebra de linha } '"' */
 static void ler_texto(int inicio, int lin, int col)
 {
-    avancar(); /* aspas de abertura */
+    avancar();
     while (atual() != '"') {
         if (atual() == '\0' || atual() == '\n') {
             adicionar_token(T_ERRO, inicio, lin, col);
             registrar_erro("Léxico", lin, col, "texto (string) não foi fechado com aspas");
             return;
         }
-        if (atual() == '\\') avancar(); /* \" ou \n: pula a barra e o próximo */
+        if (atual() == '\\') avancar();   /* escape: pula a barra e o próximo */
         avancar();
     }
-    avancar(); /* aspas de fechamento */
+    avancar();
     adicionar_token(T_TEXTO, inicio, lin, col);
 }
 
-/* caractere:  '\'' ( caractere | '\\' caractere ) '\'' */
+/* caractere: '\'' ( caractere | '\\' caractere ) '\'' */
 static void ler_caractere(int inicio, int lin, int col)
 {
-    avancar(); /* apóstrofo de abertura */
+    avancar();
 
-    if (atual() == '\'') { /* '' */
+    if (atual() == '\'') {
         avancar();
         adicionar_token(T_ERRO, inicio, lin, col);
         registrar_erro("Léxico", lin, col, "caractere vazio ''");
         return;
     }
-    if (atual() == '\\') avancar(); /* sequência de escape: '\n' */
+    if (atual() == '\\') avancar();
     if (atual() != '\0' && atual() != '\n') avancar();
 
     if (atual() != '\'') {
@@ -202,12 +183,11 @@ static void ler_caractere(int inicio, int lin, int col)
                        lista.itens[lista.quantidade - 1].lexema);
         return;
     }
-    avancar(); /* apóstrofo de fechamento */
+    avancar();
     adicionar_token(T_CARACTERE, inicio, lin, col);
 }
 
-/* Lê um operador que pode ter 1 ou 2 caracteres.
- * Ex.: '=' sozinho é atribuição; "==" é comparação. */
+/* Operador de 1 ou 2 caracteres: '=' é atribuição, "==" é comparação. */
 static TipoToken operador_duplo(char segundo, TipoToken se_duplo, TipoToken se_simples)
 {
     avancar();
@@ -221,9 +201,8 @@ static TipoToken operador_duplo(char segundo, TipoToken se_duplo, TipoToken se_s
 static void ler_operador(int inicio, int lin, int col)
 {
     TipoToken tipo;
-    char c = atual();
 
-    switch (c) {
+    switch (atual()) {
     case '+': tipo = operador_duplo('+', T_INCREMENTO, T_MAIS); break;
     case '-': tipo = operador_duplo('-', T_DECREMENTO, T_MENOS); break;
     case '=': tipo = operador_duplo('=', T_IGUAL, T_ATRIBUICAO); break;
@@ -242,9 +221,9 @@ static void ler_operador(int inicio, int lin, int col)
     case ';': avancar(); tipo = T_PONTO_VIRGULA; break;
     case ',': avancar(); tipo = T_VIRGULA; break;
     default:
-        /* caractere que não pertence à linguagem (@, $, ç fora de texto...) */
+        /* caractere fora da linguagem (@, $, ç...): consome a letra UTF-8 inteira */
         avancar();
-        while ((atual() & 0xC0) == 0x80) avancar(); /* resto de um caractere UTF-8 */
+        while ((atual() & 0xC0) == 0x80) avancar();
         tipo = T_ERRO;
         break;
     }
@@ -254,10 +233,6 @@ static void ler_operador(int inicio, int lin, int col)
         registrar_erro("Léxico", lin, col, "caractere inválido '%s'",
                        lista.itens[lista.quantidade - 1].lexema);
 }
-
-/* ------------------------------------------------------------------ */
-/* Laço principal                                                      */
-/* ------------------------------------------------------------------ */
 
 ListaTokens analisar_lexico(const char *texto)
 {
@@ -273,26 +248,23 @@ ListaTokens analisar_lexico(const char *texto)
         int inicio, lin, col;
         char c;
 
-        /* 1) pula espaços, tabs e quebras de linha */
         while (isspace((unsigned char)atual())) avancar();
 
-        /* 2) guarda onde o token começa */
         inicio = pos;
         lin = linha;
         col = coluna;
         c = atual();
 
-        /* 3) decide o tipo de token pelo primeiro caractere */
         if (c == '\0') {
             adicionar_token(T_FIM, inicio, lin, col);
             break;
-        } else if (c == '#') {                     /* #include <stdio.h> */
+        } else if (c == '#') {
             while (atual() != '\n' && atual() != '\0') avancar();
             adicionar_token(T_DIRETIVA, inicio, lin, col);
-        } else if (c == '/' && proximo() == '/') { /* comentário de linha */
+        } else if (c == '/' && proximo() == '/') {
             while (atual() != '\n' && atual() != '\0') avancar();
             adicionar_token(T_COMENTARIO, inicio, lin, col);
-        } else if (c == '/' && proximo() == '*') { /* comentário de bloco */
+        } else if (c == '/' && proximo() == '*') {
             avancar();
             avancar();
             while (atual() != '\0' && !(atual() == '*' && proximo() == '/')) avancar();
@@ -318,10 +290,6 @@ ListaTokens analisar_lexico(const char *texto)
     }
     return lista;
 }
-
-/* ------------------------------------------------------------------ */
-/* Impressão                                                           */
-/* ------------------------------------------------------------------ */
 
 const char *texto_do_token(TipoToken tipo)
 {
@@ -371,7 +339,7 @@ const char *texto_do_token(TipoToken tipo)
     return "?";
 }
 
-/* Categoria do token, para a listagem. */
+/* Usa a ordem do enum TipoToken: os intervalos dependem dela. */
 static const char *categoria(TipoToken tipo)
 {
     if (tipo == T_ID) return "IDENTIFICADOR";
@@ -399,7 +367,7 @@ void imprimir_tokens(const ListaTokens *l)
         int j;
 
         snprintf(posicao, sizeof posicao, "%d:%d", t->linha, t->coluna);
-        /* comentários longos: mostra só o começo, numa linha */
+        /* lexemas longos (comentários) aparecem cortados e numa linha só */
         snprintf(lexema, sizeof lexema, "%.47s", t->lexema);
         for (j = 0; lexema[j]; j++)
             if (lexema[j] == '\n' || lexema[j] == '\r') lexema[j] = ' ';
@@ -428,4 +396,8 @@ void liberar_tokens(ListaTokens *l)
     free(l->itens);
     l->itens = NULL;
     l->quantidade = l->capacidade = 0;
+
+    free(tabela_inicial);
+    tabela_inicial = NULL;
+    qtd_identificadores = cap_identificadores = 0;
 }

@@ -1,29 +1,18 @@
 /*
- * lexer.h - ANÁLISE LÉXICA (1ª fase)
- *
- * O analisador léxico (scanner) lê o código-fonte caractere por caractere
- * e agrupa os caracteres em TOKENS (as "palavras" da linguagem).
- *
- * Exemplo:   int x = 10;
- * vira:      [int] [x] [=] [10] [;]
- *            palavra-chave, identificador, operador, número, delimitador
+ * lexer.h - Análise léxica (1ª fase): agrupa os caracteres em tokens.
+ *   int x = 10;  ->  [int] [x] [=] [10] [;]
  */
 #ifndef LEXER_H
 #define LEXER_H
 
-/* Todos os tipos de token que a linguagem possui. */
+/* A ordem importa: categoria() em lexer.c usa intervalos deste enum. */
 typedef enum {
-    T_FIM,          /* fim do arquivo */
-    T_ERRO,         /* token inválido (erro léxico) */
+    T_FIM,
+    T_ERRO,
 
-    /* identificadores e literais */
-    T_ID,           /* nomes: x, soma, contador */
-    T_NUM_INT,      /* 10, 0, 42 */
-    T_NUM_REAL,     /* 3.14, 0.5 */
-    T_CARACTERE,    /* 'a', '\n' */
-    T_TEXTO,        /* "olá mundo" */
+    T_ID, T_NUM_INT, T_NUM_REAL, T_CARACTERE, T_TEXTO,
 
-    /* palavras-chave (reservadas) */
+    /* palavras-chave */
     T_INT, T_FLOAT, T_CHAR, T_VOID,
     T_IF, T_ELSE, T_WHILE, T_FOR, T_RETURN,
 
@@ -41,33 +30,30 @@ typedef enum {
     T_PONTO_VIRGULA, T_VIRGULA,    /* ; , */
 
     /* reconhecidos, mas ignorados pelo parser */
-    T_COMENTARIO,   /* // ... ou  / * ... * / */
-    T_DIRETIVA      /* #include ... */
+    T_COMENTARIO,
+    T_DIRETIVA
 } TipoToken;
 
-/* Um token: o tipo, o texto original (lexema) e onde ele aparece. */
 typedef struct {
     TipoToken tipo;
-    char lexema[256];
+    char lexema[256];   /* texto original do token */
     int linha;
     int coluna;
 } Token;
 
-/* Lista (vetor dinâmico) com todos os tokens do arquivo. */
 typedef struct {
     Token *itens;
     int quantidade;
     int capacidade;
 } ListaTokens;
 
-/* Executa a análise léxica do código inteiro. */
 ListaTokens analisar_lexico(const char *codigo);
 
-/* Texto de um tipo de token, usado nas mensagens: "int", "+", ";"... */
+/* Texto de um tipo de token para mensagens: "int", "+", ";"... */
 const char *texto_do_token(TipoToken tipo);
 
 void imprimir_tokens(const ListaTokens *lista);
-void imprimir_tabela_inicial(void);   /* identificadores encontrados */
-void liberar_tokens(ListaTokens *lista);
+void imprimir_tabela_inicial(void);
+void liberar_tokens(ListaTokens *lista);   /* libera também a tabela inicial */
 
 #endif
