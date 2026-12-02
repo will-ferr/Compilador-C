@@ -1,20 +1,10 @@
 /*
- * parser.c - ANÁLISE SINTÁTICA (2ª fase)
+ * parser.c - Análise sintática descendente recursiva (LL).
+ * Cada regra da gramática (ver README) é uma função com o mesmo nome.
  *
- * Técnica: DESCENDENTE RECURSIVA (LL).
- *   - Cada regra da gramática (veja o README) virou uma função em C.
- *   - A função olha o token atual para decidir qual regra aplicar.
- *   - Uma regra que usa outra regra simplesmente chama a função dela.
- *
- * Exemplo:  regra      comando_while -> 'while' '(' expressao ')' comando
- *           função     comando_while() { esperar(WHILE); esperar('(');
- *                                        expressao(); esperar(')'); comando(); }
- *
- * Tratamento de erros (MODO PÂNICO):
- *   ao achar um erro, ele é registrado e o parser entra em "pânico": para de
- *   reportar erros (para não gerar uma avalanche de mensagens) e, ao fim do
- *   comando atual, descarta tokens até um ponto seguro (';' ou '}').
- *   Depois disso volta ao normal e continua procurando outros erros.
+ * Modo pânico: no primeiro erro o parser para de reportar novos erros e,
+ * ao fim do comando, descarta tokens até um ponto seguro (';', '{', '}' ou
+ * início de comando). Assim acha vários erros sem gerar avalanche.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,27 +13,19 @@
 #include "parser.h"
 #include "erros.h"
 
-/* ------------------------------------------------------------------ */
-/* Estado do parser                                                    */
-/* ------------------------------------------------------------------ */
-
-static Token *tokens;   /* tokens úteis (sem comentários e diretivas) */
+static Token *tokens;   /* sem comentários e diretivas */
 static int qtd_tokens;
-static int pos;         /* índice do token atual */
-static int panico;      /* 1 = em modo pânico (não reporta novos erros) */
+static int pos;
+static int panico;
 static int erros;
-
-/* ------------------------------------------------------------------ */
-/* Funções auxiliares                                                  */
-/* ------------------------------------------------------------------ */
 
 static Token *atual(void) { return &tokens[pos]; }
 
-/* Olha k tokens à frente, sem consumir (lookahead). */
+/* Lookahead: olha k tokens à frente sem consumir. */
 static Token *espiar(int k)
 {
     int i = pos + k;
-    if (i >= qtd_tokens) i = qtd_tokens - 1; /* o último é sempre T_FIM */
+    if (i >= qtd_tokens) i = qtd_tokens - 1;   /* o último é sempre T_FIM */
     return &tokens[i];
 }
 
@@ -54,7 +36,6 @@ static void avancar(void)
     if (atual()->tipo != T_FIM) pos++;
 }
 
-/* Se o token atual for do tipo pedido, consome e devolve 1. */
 static int aceitar(TipoToken tipo)
 {
     if (!verificar(tipo)) return 0;
@@ -67,7 +48,7 @@ static void erro_sintatico(int linha, int coluna, const char *formato, ...)
     char mensagem[256];
     va_list args;
 
-    if (panico) return;       /* já estamos tratando um erro */
+    if (panico) return;
     panico = 1;
     erros++;
 
@@ -77,14 +58,12 @@ static void erro_sintatico(int linha, int coluna, const char *formato, ...)
     registrar_erro("Sintático", linha, coluna, "%s", mensagem);
 }
 
-/* Exige um token. Se não estiver lá, é erro sintático. */
 static void esperar(TipoToken tipo, const char *contexto)
 {
     Token *t = atual();
     if (aceitar(tipo)) return;
 
-    /* Para ';' e ')' faltando, aponta o fim do token anterior
-     * (onde o símbolo deveria estar), e não o token seguinte. */
+    /* ';' ou ')' faltando: aponta o fim do token anterior, onde deveria estar */
     if ((tipo == T_PONTO_VIRGULA || tipo == T_FECHA_PAR) && pos > 0) {
         Token *ant = &tokens[pos - 1];
         erro_sintatico(ant->linha, ant->coluna + (int)strlen(ant->lexema),
@@ -101,7 +80,6 @@ static int eh_tipo(TipoToken t)
     return t == T_INT || t == T_FLOAT || t == T_CHAR || t == T_VOID;
 }
 
-/* Lê uma palavra de tipo (int, float...) e devolve o Tipo correspondente. */
 static Tipo ler_tipo(void)
 {
     TipoToken t = atual()->tipo;
@@ -112,32 +90,28 @@ static Tipo ler_tipo(void)
     return TIPO_VOID;
 }
 
-/* Recuperação de erro: descarta tokens até um ponto seguro. */
+/* Sai do modo pânico descartando tokens até um ponto seguro. */
 static void sincronizar(void)
 {
     while (!verificar(T_FIM)) {
-        if (aceitar(T_PONTO_VIRGULA)) break;              /* fim do comando ruim */
+        if (aceitar(T_PONTO_VIRGULA)) break;
         if (verificar(T_FECHA_CHAVE) || verificar(T_ABRE_CHAVE)) break;
         if (eh_tipo(atual()->tipo) || verificar(T_IF) || verificar(T_WHILE) ||
-            verificar(T_FOR) || verificar(T_RETURN)) break; /* início de comando */
+            verificar(T_FOR) || verificar(T_RETURN)) break;
         avancar();
     }
     panico = 0;
 }
 
-/* As funções abaixo chamam umas às outras, por isso os protótipos. */
 static No *comando(void);
 static No *bloco(void);
 static No *expressao(void);
 
-/* ================================================================== */
-/* EXPRESSÕES                                                          */
-/* Cada nível de precedência é uma função. Quanto mais "funda" a       */
-/* função, maior a precedência do operador:                            */
-/*   ||  <  &&  <  == !=  <  < > <= >=  <  + -  <  * / %  <  unário    */
-/* ================================================================== */
+/*
+ * EXPRESSÕES: um nível de precedência por função; quanto mais funda,
+ * maior a precedência:  ||  <  &&  <  == !=  <  < > <= >=  <  + -  <  * / %  <  unário
+ */
 
-/* Cria um nó de operação binária: esquerda OP direita */
 static No *operacao(Token *op, No *esquerda, No *direita)
 {
     No *no = criar_no(NO_OPERACAO, op->lexema, op->linha);
@@ -147,7 +121,7 @@ static No *operacao(Token *op, No *esquerda, No *direita)
 }
 
 /* primaria -> NUM_INT | NUM_REAL | CARACTERE | TEXTO
- *           | ID | ID '(' [ argumentos ] ')' | '(' expressao ')'  */
+ *           | ID | ID '(' [ argumentos ] ')' | '(' expressao ')' */
 static No *primaria(void)
 {
     Token *t = atual();
@@ -162,7 +136,6 @@ static No *primaria(void)
     case T_ID:
         avancar();
         if (aceitar(T_ABRE_PAR)) {
-            /* chamada de função: nome(arg1, arg2, ...) */
             no = criar_no(NO_CHAMADA, t->lexema, t->linha);
             if (!verificar(T_FECHA_PAR)) {
                 do {
@@ -183,7 +156,7 @@ static No *primaria(void)
     default:
         erro_sintatico(t->linha, t->coluna, "expressão esperada, mas encontrado '%s'",
                        t->tipo == T_FIM ? "fim do arquivo" : t->lexema);
-        /* devolve um nó qualquer para a árvore continuar inteira */
+        /* nó substituto para a árvore continuar inteira */
         return criar_no(NO_INTEIRO, "0", t->linha);
     }
 }
@@ -291,23 +264,21 @@ static No *ou_logico(void)
 }
 
 /* expressao -> ID '=' expressao | ou_logico
- * Para saber se é atribuição, olhamos 1 token à frente: "x =" */
+ * "x =" (1 token de lookahead) indica atribuição. */
 static No *expressao(void)
 {
     if (verificar(T_ID) && espiar(1)->tipo == T_ATRIBUICAO) {
         Token *var = atual();
         No *no = criar_no(NO_ATRIBUICAO, var->lexema, var->linha);
-        avancar(); /* nome */
-        avancar(); /* '='  */
+        avancar();
+        avancar();
         adicionar_filho(no, expressao());
         return no;
     }
     return ou_logico();
 }
 
-/* ================================================================== */
-/* COMANDOS                                                            */
-/* ================================================================== */
+/* COMANDOS */
 
 /* declaracao -> tipo ID [ '=' expressao ] ';' */
 static No *declaracao(void)
@@ -336,7 +307,7 @@ static No *declaracao(void)
 static No *comando_if(void)
 {
     No *no = criar_no(NO_IF, "", atual()->linha);
-    avancar(); /* if */
+    avancar();
     esperar(T_ABRE_PAR, "após 'if'");
     adicionar_filho(no, expressao());
     esperar(T_FECHA_PAR, "para fechar a condição do 'if'");
@@ -350,7 +321,7 @@ static No *comando_if(void)
 static No *comando_while(void)
 {
     No *no = criar_no(NO_WHILE, "", atual()->linha);
-    avancar(); /* while */
+    avancar();
     esperar(T_ABRE_PAR, "após 'while'");
     adicionar_filho(no, expressao());
     esperar(T_FECHA_PAR, "para fechar a condição do 'while'");
@@ -362,20 +333,20 @@ static No *comando_while(void)
 static No *comando_for(void)
 {
     No *no = criar_no(NO_FOR, "", atual()->linha);
-    avancar(); /* for */
+    avancar();
     esperar(T_ABRE_PAR, "após 'for'");
 
-    if (eh_tipo(atual()->tipo)) {       /* for (int i = 0; ...) */
+    if (eh_tipo(atual()->tipo)) {
         adicionar_filho(no, declaracao());
-    } else {                            /* for (i = 0; ...) */
+    } else {
         adicionar_filho(no, expressao());
         esperar(T_PONTO_VIRGULA, "após o início do 'for'");
     }
-    adicionar_filho(no, expressao());   /* condição */
+    adicionar_filho(no, expressao());
     esperar(T_PONTO_VIRGULA, "após a condição do 'for'");
-    adicionar_filho(no, expressao());   /* passo */
+    adicionar_filho(no, expressao());
     esperar(T_FECHA_PAR, "para fechar o 'for'");
-    adicionar_filho(no, comando());     /* corpo */
+    adicionar_filho(no, comando());
     return no;
 }
 
@@ -383,7 +354,7 @@ static No *comando_for(void)
 static No *comando_return(void)
 {
     No *no = criar_no(NO_RETURN, "", atual()->linha);
-    avancar(); /* return */
+    avancar();
     if (!verificar(T_PONTO_VIRGULA))
         adicionar_filho(no, expressao());
     esperar(T_PONTO_VIRGULA, "após o 'return'");
@@ -391,7 +362,7 @@ static No *comando_return(void)
 }
 
 /* comando -> declaracao | bloco | comando_if | comando_while
- *          | comando_for | comando_return | expressao ';'      */
+ *          | comando_for | comando_return | expressao ';' */
 static No *comando(void)
 {
     No *no;
@@ -404,7 +375,6 @@ static No *comando(void)
     case T_FOR:        return comando_for();
     case T_RETURN:     return comando_return();
     default:
-        /* comando de expressão: x = 1;  printf("oi");  i++; */
         no = criar_no(NO_COMANDO_EXPR, "", atual()->linha);
         adicionar_filho(no, expressao());
         esperar(T_PONTO_VIRGULA, "após o comando");
@@ -423,30 +393,28 @@ static No *bloco(void)
         No *cmd = comando();
         if (cmd) adicionar_filho(no, cmd);
 
-        if (panico) sincronizar();       /* houve erro: pula até lugar seguro */
-        if (pos == antes) avancar();     /* garante que nunca fica parado */
+        if (panico) sincronizar();
+        if (pos == antes) avancar();   /* garante progresso: evita laço infinito */
     }
     esperar(T_FECHA_CHAVE, "para fechar o bloco");
     return no;
 }
 
-/* ================================================================== */
-/* FUNÇÕES E PROGRAMA                                                  */
-/* ================================================================== */
+/* FUNÇÕES E PROGRAMA */
 
 /* funcao     -> tipo ID '(' [ parametros ] ')' bloco
- * parametros -> 'void' | tipo ID { ',' tipo ID }                     */
+ * parametros -> 'void' | tipo ID { ',' tipo ID } */
 static No *funcao(void)
 {
     int linha = atual()->linha;
     Tipo tipo = ler_tipo();
     No *no = criar_no(NO_FUNCAO, atual()->lexema, linha);
     no->tipo_declarado = tipo;
-    avancar(); /* nome (já conferido em programa()) */
-    avancar(); /* '(' */
+    avancar();   /* nome e '(' já conferidos em programa() */
+    avancar();
 
     if (verificar(T_VOID) && espiar(1)->tipo == T_FECHA_PAR) {
-        avancar(); /* f(void): sem parâmetros */
+        avancar();
     } else if (!verificar(T_FECHA_PAR)) {
         do {
             No *param;
@@ -465,17 +433,17 @@ static No *funcao(void)
     }
     esperar(T_FECHA_PAR, "para fechar a lista de parâmetros");
 
-    /* Se o cabeçalho teve erro, pula até o '{' e analisa o corpo mesmo assim. */
+    /* cabeçalho com erro: pula até o '{' e analisa o corpo mesmo assim */
     if (panico) {
         while (!verificar(T_ABRE_CHAVE) && !verificar(T_FIM)) avancar();
         panico = 0;
     }
-    adicionar_filho(no, bloco()); /* o corpo é sempre o ÚLTIMO filho */
+    adicionar_filho(no, bloco());   /* o corpo é sempre o ÚLTIMO filho */
     return no;
 }
 
 /* programa -> { funcao | declaracao } FIM
- * Para diferenciar, olhamos 2 tokens à frente:  "int soma (" é função. */
+ * "tipo ID (" (2 tokens de lookahead) indica função. */
 static No *programa(void)
 {
     No *raiz = criar_no(NO_PROGRAMA, "", 1);
@@ -500,17 +468,11 @@ static No *programa(void)
     return raiz;
 }
 
-/* ------------------------------------------------------------------ */
-/* Ponto de entrada                                                    */
-/* ------------------------------------------------------------------ */
-
 No *analisar_sintatico(const ListaTokens *lista, int *qtd_erros)
 {
     No *raiz;
     int i;
 
-    /* Copia só os tokens que interessam ao parser:
-     * comentários e diretivas (#include) são ignorados aqui. */
     tokens = malloc(lista->quantidade * sizeof(Token));
     qtd_tokens = 0;
     for (i = 0; i < lista->quantidade; i++) {

@@ -8,7 +8,7 @@
 
 No *criar_no(TipoNo tipo, const char *texto, int linha)
 {
-    No *no = calloc(1, sizeof(No)); /* calloc zera todos os campos */
+    No *no = calloc(1, sizeof(No));
     no->tipo = tipo;
     no->linha = linha;
     snprintf(no->texto, sizeof no->texto, "%s", texto ? texto : "");
@@ -17,7 +17,7 @@ No *criar_no(TipoNo tipo, const char *texto, int linha)
 
 void adicionar_filho(No *pai, No *filho)
 {
-    if (pai->qtd_filhos == pai->capacidade) { /* vetor cheio: dobra o tamanho */
+    if (pai->qtd_filhos == pai->capacidade) {
         pai->capacidade = pai->capacidade ? pai->capacidade * 2 : 4;
         pai->filhos = realloc(pai->filhos, pai->capacidade * sizeof(No *));
     }
@@ -37,7 +37,6 @@ const char *nome_do_tipo(Tipo tipo)
     }
 }
 
-/* Escreve a descrição de um nó, ex.: "Declaração int x". */
 static void descrever(const No *no)
 {
     switch (no->tipo) {
@@ -64,8 +63,7 @@ static void descrever(const No *no)
     }
 }
 
-/* Imprime a árvore com recuo: cada nível desloca 4 espaços para a direita.
- * Percorre em pré-ordem: primeiro o nó, depois os filhos (recursão). */
+/* Percorre em pré-ordem (nó, depois filhos); cada nível recua 4 espaços. */
 void imprimir_arvore(const No *no, int nivel)
 {
     int i;
@@ -76,7 +74,7 @@ void imprimir_arvore(const No *no, int nivel)
         printf(i == nivel - 1 ? "|-- " : "|   ");
 
     descrever(no);
-    if (no->tipo_calculado != TIPO_NENHUM)          /* tipo da expressão */
+    if (no->tipo_calculado != TIPO_NENHUM)
         printf("  : %s", nome_do_tipo(no->tipo_calculado));
     if (no->tipo != NO_PROGRAMA)
         printf("   (linha %d)", no->linha);
