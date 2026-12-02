@@ -1,33 +1,25 @@
 /*
- * ===========================================================================
- *  Analisador Léxico, Sintático e Semântico para um subconjunto de C
- *  (versão básica / didática)
- * ===========================================================================
- *  Curso:      Ciência da Computação - FUMEC
- *  Disciplina: Compiladores
- *  Professora: Amanda Danielle Lima de Oliveira
+ * Analisador léxico, sintático e semântico para um subconjunto de C.
+ * Ciência da Computação - FUMEC - Compiladores
+ * Professora: Amanda Danielle Lima de Oliveira
  *
- *  Integrantes:
- *    - BERNARDO SIMÕES MELO
- *    - BRUNO SOARES JORDÃO LOPES
- *    - FRANCO COUTO ALVES PINTO
- *    - WILLIAM FERREIRA DE BRITO
- * ===========================================================================
+ * Integrantes:
+ *   - BERNARDO SIMÕES MELO
+ *   - BRUNO SOARES JORDÃO LOPES
+ *   - FRANCO COUTO ALVES PINTO
+ *   - WILLIAM FERREIRA DE BRITO
  *
- *  Como usar:   compilador arquivo.c
+ * Uso: compilador arquivo.c
  *
- *  O programa executa as 3 fases, uma depois da outra:
+ *   código --> [LÉXICO] --> tokens --> [SINTÁTICO] --> AST --> [SEMÂNTICO]
  *
- *    código-fonte --> [LÉXICO] --> tokens --> [SINTÁTICO] --> árvore --> [SEMÂNTICO]
- *
- *  Se uma fase encontra erros, as seguintes não são executadas
- *  (não faz sentido montar a árvore de um texto com caracteres inválidos).
+ * Uma fase só roda se a anterior não teve erros.
  */
 #include <stdio.h>
 #include <stdlib.h>
 
 #ifdef _WIN32
-#include <windows.h>   /* para mostrar acentos corretamente no Windows */
+#include <windows.h>   /* SetConsoleOutputCP: acentos no console */
 #endif
 
 #include "lexer.h"
@@ -37,7 +29,7 @@
 #include "tabela_simbolos.h"
 #include "erros.h"
 
-/* Lê o arquivo inteiro para uma string. Devolve NULL se não conseguir. */
+/* Lê o arquivo inteiro para uma string. Devolve NULL em caso de falha. */
 static char *ler_arquivo(const char *caminho)
 {
     FILE *arquivo = fopen(caminho, "rb");
@@ -49,7 +41,7 @@ static char *ler_arquivo(const char *caminho)
     tamanho = ftell(arquivo);
     fseek(arquivo, 0, SEEK_SET);
 
-    if (tamanho < 0) {               /* não é um arquivo comum */
+    if (tamanho < 0) {
         fclose(arquivo);
         return NULL;
     }
@@ -93,7 +85,6 @@ int main(int argc, char *argv[])
     }
     printf("Analisando o arquivo: %s\n", argv[1]);
 
-    /* ----------------------- FASE 1: LÉXICA ----------------------- */
     tokens = analisar_lexico(codigo);
     erros_lexicos = contar_erros("Léxico");
 
@@ -103,7 +94,6 @@ int main(int argc, char *argv[])
     titulo("TABELA DE SÍMBOLOS INICIAL (identificadores encontrados)");
     imprimir_tabela_inicial();
 
-    /* --------------------- FASE 2: SINTÁTICA ---------------------- */
     titulo("FASE 2 - ANÁLISE SINTÁTICA");
     if (erros_lexicos > 0) {
         printf("  Não executada: o arquivo tem erros léxicos.\n");
@@ -114,7 +104,6 @@ int main(int argc, char *argv[])
         } else {
             printf("  OK: o programa segue a gramática.\n");
 
-            /* -------------------- FASE 3: SEMÂNTICA ------------------- */
             erros_semanticos = analisar_semantico(arvore);
 
             titulo("ÁRVORE SINTÁTICA ABSTRATA (AST) com os tipos calculados");
@@ -127,7 +116,6 @@ int main(int argc, char *argv[])
         }
     }
 
-    /* ------------------------ ERROS ------------------------------- */
     titulo("TABELA DE ERROS");
     imprimir_tabela_erros();
 
@@ -140,6 +128,5 @@ int main(int argc, char *argv[])
     liberar_erros();
     free(codigo);
 
-    /* código de saída: 0 = sem erros, 1 = com erros */
     return (erros_lexicos + erros_sintaticos + erros_semanticos) > 0 ? 1 : 0;
 }

@@ -9,39 +9,36 @@
 
 typedef struct {
     char fase[16];
-    int eh_aviso;        /* 1 = aviso, 0 = erro */
+    int eh_aviso;
     int linha, coluna;
     char mensagem[256];
 } Erro;
 
-/* Vetor dinâmico: cresce com realloc, então nenhum erro é descartado
- * e o resumo final sempre bate com a tabela. */
 static Erro *erros = NULL;
 static int qtd_erros = 0;
 static int capacidade = 0;
 
-/* Se a mensagem não coube no campo, corta sem quebrar uma letra acentuada
- * (em UTF-8 ela ocupa 2 bytes) e termina com "..." para indicar o corte. */
+/* Corta a mensagem sem partir uma letra acentuada (2 bytes em UTF-8)
+ * e termina com "..." para indicar o corte. */
 static void cortar_mensagem(char *msg, size_t tamanho)
 {
-    size_t fim = tamanho - 4;                    /* espaço para "..." e '\0' */
+    size_t fim = tamanho - 4;
     while (fim > 0 && ((unsigned char)msg[fim] & 0xC0) == 0x80)
-        fim--;                                   /* volta ao início da letra */
+        fim--;
     strcpy(msg + fim, "...");
 }
 
-/* Função interna usada por registrar_erro e registrar_aviso. */
 static void registrar(const char *fase, int eh_aviso, int linha, int coluna,
                       const char *formato, va_list args)
 {
     Erro *e;
     int n;
 
-    if (qtd_erros == capacidade) {  /* vetor cheio: dobra o tamanho */
+    if (qtd_erros == capacidade) {
         Erro *novo;
         int nova_cap = capacidade ? capacidade * 2 : 32;
         novo = realloc(erros, nova_cap * sizeof(Erro));
-        if (!novo) return;          /* sem memória: não há o que fazer */
+        if (!novo) return;
         erros = novo;
         capacidade = nova_cap;
     }
@@ -89,7 +86,7 @@ int contar_avisos(void)
     return total;
 }
 
-/* Texto da posição: "linha:coluna", ou só "linha" (o semântico não sabe a coluna). */
+/* "linha:coluna", ou só "linha" quando a coluna é desconhecida (semântico). */
 static void formatar_posicao(const Erro *e, char *destino, size_t tamanho)
 {
     if (e->coluna > 0)
@@ -106,8 +103,8 @@ static void repetir(char c, int vezes)
 void imprimir_tabela_erros(void)
 {
     int i;
-    int larg_num = 3;   /* largura da coluna "#"       */
-    int larg_pos = 7;   /* largura da coluna "Posição" */
+    int larg_num = 3;
+    int larg_pos = 7;
     char texto[32];
 
     if (qtd_erros == 0) {
@@ -115,8 +112,7 @@ void imprimir_tabela_erros(void)
         return;
     }
 
-    /* As colunas "#" e "Posição" crescem se algum valor não couber
-     * (ex.: posição 1201:133), para a tabela não ficar desalinhada. */
+    /* as colunas "#" e "Posição" crescem para caber o maior valor */
     snprintf(texto, sizeof texto, "%d", qtd_erros);
     if ((int)strlen(texto) > larg_num) larg_num = (int)strlen(texto);
     for (i = 0; i < qtd_erros; i++) {
@@ -124,10 +120,9 @@ void imprimir_tabela_erros(void)
         if ((int)strlen(texto) > larg_pos) larg_pos = (int)strlen(texto);
     }
 
-    /* "Posição" tem 7 letras, mas 9 bytes (ç e ã ocupam 2 bytes em UTF-8),
-     * por isso é impressa à parte e completada com espaços.
-     * Pelo mesmo motivo, "Léxico", "Sintático" e "Semântico" usam %-11s
-     * nas linhas para ocupar 10 colunas na tela. */
+    /* printf conta bytes e as letras acentuadas têm 2: por isso "Posição"
+     * (7 letras, 9 bytes) é completada à mão e as fases usam %-11s para
+     * ocupar 10 colunas na tela. */
     printf("  %-*s %-10s %-6s Posição", larg_num, "#", "Fase", "Tipo");
     repetir(' ', larg_pos - 7);
     printf(" Mensagem\n");
