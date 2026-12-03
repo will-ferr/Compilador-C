@@ -39,7 +39,7 @@ void sair_escopo(void)
     free(e);
 }
 
-Simbolo *inserir_simbolo(const char *nome, Categoria categoria, Tipo tipo, int linha)
+Simbolo *inserir_simbolo(const char *nome, Categoria categoria, TipoDado tipo, int linha)
 {
     Simbolo *s = calloc(1, sizeof(Simbolo));
     unsigned int posicao = hash(nome);
@@ -90,6 +90,7 @@ static const char *nome_categoria(Categoria c)
 {
     if (c == VARIAVEL) return "variável";
     if (c == PARAMETRO) return "parâmetro";
+    if (c == ESTRUTURA) return "struct";
     return "função";
 }
 
@@ -114,18 +115,23 @@ void imprimir_tabela_simbolos(void)
     printf("  -------------- ---------- ---------------------- ---------------------- ----- -----\n");
     for (i = 0; i < qtd_todos; i++) {
         Simbolo *s = todos[i];
-        char tipo[160];   /* cabe "float (float, ...)" com MAX_PARAMETROS */
+        char tipo[1024];   /* cabe a assinatura com MAX_PARAMETROS parâmetros */
+        char parte[96];
         if (s->predefinida) continue;
 
         if (s->categoria == FUNCAO) {
-            snprintf(tipo, sizeof tipo, "%s (", nome_do_tipo(s->tipo));
+            descrever_tipo(&s->tipo, parte, sizeof parte);
+            snprintf(tipo, sizeof tipo, "%s (", parte);
             for (j = 0; j < s->qtd_parametros; j++) {
+                descrever_tipo(&s->parametros[j], parte, sizeof parte);
                 strcat(tipo, j ? ", " : "");
-                strcat(tipo, nome_do_tipo(s->parametros[j]));
+                strcat(tipo, parte);
             }
             strcat(tipo, ")");
+        } else if (s->categoria == ESTRUTURA) {
+            snprintf(tipo, sizeof tipo, "%d campo(s)", s->definicao ? s->definicao->qtd_filhos : 0);
         } else {
-            snprintf(tipo, sizeof tipo, "%s", nome_do_tipo(s->tipo));
+            descrever_tipo(&s->tipo, tipo, sizeof tipo);
         }
         printf("  %-14s ", s->nome);
         imprimir_coluna(nome_categoria(s->categoria), 10);

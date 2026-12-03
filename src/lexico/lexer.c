@@ -29,9 +29,12 @@ static const struct {
     const char *palavra;
     TipoToken tipo;
 } palavras_chave[] = {
-    { "int", T_INT },     { "float", T_FLOAT }, { "char", T_CHAR },
-    { "void", T_VOID },   { "if", T_IF },       { "else", T_ELSE },
-    { "while", T_WHILE }, { "for", T_FOR },     { "return", T_RETURN },
+    { "int", T_INT },         { "float", T_FLOAT },       { "char", T_CHAR },
+    { "void", T_VOID },       { "struct", T_STRUCT },     { "if", T_IF },
+    { "else", T_ELSE },       { "while", T_WHILE },       { "do", T_DO },
+    { "for", T_FOR },         { "switch", T_SWITCH },     { "case", T_CASE },
+    { "default", T_DEFAULT }, { "break", T_BREAK },       { "continue", T_CONTINUE },
+    { "return", T_RETURN },
 };
 #define QTD_PALAVRAS_CHAVE (int)(sizeof palavras_chave / sizeof palavras_chave[0])
 
@@ -65,7 +68,12 @@ static void adicionar_token(TipoToken tipo, int inicio, int lin, int col)
     t->tipo = tipo;
     t->linha = lin;
     t->coluna = col;
-    if (tamanho > 255) tamanho = 255;
+    if (tamanho > 255) {
+        tamanho = 255;
+        /* não parte uma letra acentuada (bytes de continuação UTF-8) */
+        while (tamanho > 0 && ((unsigned char)codigo[inicio + tamanho] & 0xC0) == 0x80)
+            tamanho--;
+    }
     memcpy(t->lexema, codigo + inicio, tamanho);
     t->lexema[tamanho] = '\0';
 }
@@ -204,18 +212,27 @@ static void ler_operador(int inicio, int lin, int col)
 
     switch (atual()) {
     case '+': tipo = operador_duplo('+', T_INCREMENTO, T_MAIS); break;
-    case '-': tipo = operador_duplo('-', T_DECREMENTO, T_MENOS); break;
+    case '-':   /* - -- -> */
+        avancar();
+        if (atual() == '-')      { avancar(); tipo = T_DECREMENTO; }
+        else if (atual() == '>') { avancar(); tipo = T_SETA; }
+        else                     tipo = T_MENOS;
+        break;
     case '=': tipo = operador_duplo('=', T_IGUAL, T_ATRIBUICAO); break;
     case '!': tipo = operador_duplo('=', T_DIFERENTE, T_NAO); break;
     case '<': tipo = operador_duplo('=', T_MENOR_IGUAL, T_MENOR); break;
     case '>': tipo = operador_duplo('=', T_MAIOR_IGUAL, T_MAIOR); break;
-    case '&': tipo = operador_duplo('&', T_E, T_ERRO); break;   /* só && existe */
+    case '&': tipo = operador_duplo('&', T_E, T_ENDERECO); break;
     case '|': tipo = operador_duplo('|', T_OU, T_ERRO); break;  /* só || existe */
     case '*': avancar(); tipo = T_VEZES; break;
     case '/': avancar(); tipo = T_DIVIDIDO; break;
     case '%': avancar(); tipo = T_RESTO; break;
+    case '.': avancar(); tipo = T_PONTO; break;
+    case ':': avancar(); tipo = T_DOIS_PONTOS; break;
     case '(': avancar(); tipo = T_ABRE_PAR; break;
     case ')': avancar(); tipo = T_FECHA_PAR; break;
+    case '[': avancar(); tipo = T_ABRE_COLCHETE; break;
+    case ']': avancar(); tipo = T_FECHA_COLCHETE; break;
     case '{': avancar(); tipo = T_ABRE_CHAVE; break;
     case '}': avancar(); tipo = T_FECHA_CHAVE; break;
     case ';': avancar(); tipo = T_PONTO_VIRGULA; break;
@@ -229,9 +246,18 @@ static void ler_operador(int inicio, int lin, int col)
     }
 
     adicionar_token(tipo, inicio, lin, col);
-    if (tipo == T_ERRO)
-        registrar_erro("Léxico", lin, col, "caractere inválido '%s'",
-                       lista.itens[lista.quantidade - 1].lexema);
+    if (tipo == T_ERRO) {
+        const char *lex = lista.itens[lista.quantidade - 1].lexema;
+        unsigned char c = (unsigned char)lex[0];
+        /* byte solto acima de 127 não é UTF-8 válido (ex.: arquivo em Latin-1):
+         * mostrar o código evita imprimir lixo no terminal */
+        size_t esperado = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+        if (c >= 0x80 && (c < 0xC2 || c > 0xF4 || strlen(lex) != esperado))
+            registrar_erro("Léxico", lin, col,
+                           "caractere inválido (byte 0x%02X; salve o arquivo em UTF-8)", c);
+        else
+            registrar_erro("Léxico", lin, col, "caractere inválido '%s'", lex);
+    }
 }
 
 ListaTokens analisar_lexico(const char *texto)
@@ -305,10 +331,17 @@ const char *texto_do_token(TipoToken tipo)
     case T_FLOAT:          return "float";
     case T_CHAR:           return "char";
     case T_VOID:           return "void";
+    case T_STRUCT:         return "struct";
     case T_IF:             return "if";
     case T_ELSE:           return "else";
     case T_WHILE:          return "while";
+    case T_DO:             return "do";
     case T_FOR:            return "for";
+    case T_SWITCH:         return "switch";
+    case T_CASE:           return "case";
+    case T_DEFAULT:        return "default";
+    case T_BREAK:          return "break";
+    case T_CONTINUE:       return "continue";
     case T_RETURN:         return "return";
     case T_MAIS:           return "+";
     case T_MENOS:          return "-";
@@ -327,12 +360,18 @@ const char *texto_do_token(TipoToken tipo)
     case T_E:              return "&&";
     case T_OU:             return "||";
     case T_NAO:            return "!";
+    case T_ENDERECO:       return "&";
+    case T_PONTO:          return ".";
+    case T_SETA:           return "->";
     case T_ABRE_PAR:       return "(";
     case T_FECHA_PAR:      return ")";
+    case T_ABRE_COLCHETE:  return "[";
+    case T_FECHA_COLCHETE: return "]";
     case T_ABRE_CHAVE:     return "{";
     case T_FECHA_CHAVE:    return "}";
     case T_PONTO_VIRGULA:  return ";";
     case T_VIRGULA:        return ",";
+    case T_DOIS_PONTOS:    return ":";
     case T_COMENTARIO:     return "comentário";
     case T_DIRETIVA:       return "diretiva";
     }
@@ -347,8 +386,8 @@ static const char *categoria(TipoToken tipo)
     if (tipo == T_CARACTERE) return "CARACTERE";
     if (tipo == T_TEXTO) return "TEXTO";
     if (tipo >= T_INT && tipo <= T_RETURN) return "PALAVRA_CHAVE";
-    if (tipo >= T_MAIS && tipo <= T_NAO) return "OPERADOR";
-    if (tipo >= T_ABRE_PAR && tipo <= T_VIRGULA) return "DELIMITADOR";
+    if (tipo >= T_MAIS && tipo <= T_SETA) return "OPERADOR";
+    if (tipo >= T_ABRE_PAR && tipo <= T_DOIS_PONTOS) return "DELIMITADOR";
     if (tipo == T_COMENTARIO) return "COMENTARIO";
     if (tipo == T_DIRETIVA) return "DIRETIVA";
     if (tipo == T_FIM) return "FIM";

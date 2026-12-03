@@ -17,21 +17,26 @@
 #define TAMANHO_HASH 31
 #define MAX_PARAMETROS 16
 
-typedef enum { VARIAVEL, PARAMETRO, FUNCAO } Categoria;
+/* Structs ficam registradas como "struct Nome", então não colidem com
+ * variáveis de mesmo nome (como em C). */
+typedef enum { VARIAVEL, PARAMETRO, FUNCAO, ESTRUTURA } Categoria;
 
 typedef struct Simbolo {
     char nome[64];
     Categoria categoria;
-    Tipo tipo;                 /* em funções, o tipo de retorno */
+    TipoDado tipo;             /* em funções, o tipo de retorno */
     int linha;
     int nivel;
     char escopo[64];
 
     /* só para funções */
-    Tipo parametros[MAX_PARAMETROS];
+    TipoDado parametros[MAX_PARAMETROS];
     int qtd_parametros;
     int aceita_mais_argumentos;   /* printf */
     int predefinida;              /* não aparece na tabela impressa */
+
+    /* só para structs: o nó NO_STRUCT com os campos */
+    const No *definicao;
 
     struct Simbolo *proximo;   /* próximo na mesma posição da hash */
 } Simbolo;
@@ -46,7 +51,7 @@ typedef struct Escopo {
 void entrar_escopo(const char *nome);
 void sair_escopo(void);
 
-Simbolo *inserir_simbolo(const char *nome, Categoria categoria, Tipo tipo, int linha);
+Simbolo *inserir_simbolo(const char *nome, Categoria categoria, TipoDado tipo, int linha);
 Simbolo *buscar_no_escopo_atual(const char *nome);  /* só no topo da pilha */
 Simbolo *buscar_simbolo(const char *nome);          /* em todos os escopos */
 

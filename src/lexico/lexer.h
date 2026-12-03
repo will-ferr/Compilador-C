@@ -12,22 +12,28 @@ typedef enum {
 
     T_ID, T_NUM_INT, T_NUM_REAL, T_CARACTERE, T_TEXTO,
 
-    /* palavras-chave */
-    T_INT, T_FLOAT, T_CHAR, T_VOID,
-    T_IF, T_ELSE, T_WHILE, T_FOR, T_RETURN,
+    /* palavras-chave (T_INT ... T_RETURN) */
+    T_INT, T_FLOAT, T_CHAR, T_VOID, T_STRUCT,
+    T_IF, T_ELSE, T_WHILE, T_DO, T_FOR,
+    T_SWITCH, T_CASE, T_DEFAULT, T_BREAK, T_CONTINUE,
+    T_RETURN,
 
-    /* operadores */
+    /* operadores (T_MAIS ... T_SETA) */
     T_MAIS, T_MENOS, T_VEZES, T_DIVIDIDO, T_RESTO,  /* + - * / %  */
     T_INCREMENTO, T_DECREMENTO,                     /* ++ --      */
     T_ATRIBUICAO,                                   /* =          */
     T_IGUAL, T_DIFERENTE,                           /* == !=      */
     T_MENOR, T_MAIOR, T_MENOR_IGUAL, T_MAIOR_IGUAL, /* < > <= >=  */
     T_E, T_OU, T_NAO,                               /* && || !    */
+    T_ENDERECO,                                     /* & (unário) */
+    T_PONTO, T_SETA,                                /* . ->       */
 
-    /* delimitadores */
-    T_ABRE_PAR, T_FECHA_PAR,       /* ( ) */
-    T_ABRE_CHAVE, T_FECHA_CHAVE,   /* { } */
-    T_PONTO_VIRGULA, T_VIRGULA,    /* ; , */
+    /* delimitadores (T_ABRE_PAR ... T_DOIS_PONTOS) */
+    T_ABRE_PAR, T_FECHA_PAR,           /* ( ) */
+    T_ABRE_COLCHETE, T_FECHA_COLCHETE, /* [ ] */
+    T_ABRE_CHAVE, T_FECHA_CHAVE,       /* { } */
+    T_PONTO_VIRGULA, T_VIRGULA,        /* ; , */
+    T_DOIS_PONTOS,                     /* :   */
 
     /* reconhecidos, mas ignorados pelo parser */
     T_COMENTARIO,

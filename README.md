@@ -1,4 +1,4 @@
-# Analisador de C — versão básica
+# Analisador de C
 
 Trabalho de **Compiladores** — Ciência da Computação, FUMEC.
 Professora: Amanda Danielle Lima de Oliveira.
@@ -177,11 +177,18 @@ Regras para evitar conflitos:
 
 ## 5. A linguagem aceita (subconjunto de C)
 
-- Tipos: `int`, `float`, `char`, `void`.
+- Tipos: `int`, `float`, `char`, `void` e `struct Nome`, com qualquer número de `*` (`int *p`, `char **m`).
+- **Vetores** de até 4 dimensões com tamanho fixo (`int v[5]`, `int m[2][3]`).
+  Inicialização com `{ 1, 2, 3 }` (vetores de uma dimensão) e `char s[8] = "Ana"`.
+- **Ponteiros:** `&x`, `*p`, `p + 1`, `p - q`, comparação com `0`, `void *` compatível com qualquer ponteiro.
+  Um vetor de uma dimensão vira ponteiro quando usado como valor (`p = v;`).
+- **Structs** definidas fora das funções, com acesso por `.` e `->` (inclusive `struct No *proximo`).
 - Variáveis globais e locais, com uma variável por declaração (`int x = 5;`).
-- Funções com parâmetros e recursão.
-- Comandos: `if`/`else`, `while`, `for`, `return`, blocos `{ }`.
-- Expressões: `+ - * / %`, `< > <= >= == !=`, `&& || !`, `x++`, `x--`, `=`.
+- Funções com parâmetros (inclusive `int v[]` e `int *p`) e recursão.
+- Comandos: `if`/`else`, `while`, `do-while`, `for`, `switch`/`case`/`default`,
+  `break`, `continue`, `return`, blocos `{ }`.
+- Expressões: `+ - * / %`, `< > <= >= == !=`, `&& || !`, `x++`, `x--`, `=`,
+  `v[i]`, `s.campo`, `p->campo`, `&x`, `*p`.
 - Literais: números inteiros e reais, caracteres `'a'` e textos `"..."`.
 - Comentários `//` e `/* */`. Diretivas `#include` são reconhecidas e ignoradas.
 - `printf` já vem declarada, como se o `#include <stdio.h>` funcionasse.
@@ -191,35 +198,48 @@ Regras para evitar conflitos:
 `{ X }` significa repetir zero ou mais vezes; `[ X ]` significa opcional.
 
 ```ebnf
-programa       ::= { funcao | declaracao } FIM
+programa       ::= { def_struct | funcao | declaracao } FIM
+
+def_struct     ::= "struct" ID "{" { tipo ID dimensoes ";" } "}" ";"
+tipo           ::= ( "int" | "float" | "char" | "void" | "struct" ID ) { "*" }
+dimensoes      ::= { "[" NUM_INT "]" }
 
 funcao         ::= tipo ID "(" [ parametros ] ")" bloco
-parametros     ::= "void" | tipo ID { "," tipo ID }
-tipo           ::= "int" | "float" | "char" | "void"
+parametros     ::= "void" | parametro { "," parametro }
+parametro      ::= tipo ID [ "[" [ NUM_INT ] "]" ]
 
-declaracao     ::= tipo ID [ "=" expressao ] ";"
+declaracao     ::= tipo ID dimensoes [ "=" ( expressao | lista_inicial ) ] ";"
+lista_inicial  ::= "{" [ expressao { "," expressao } ] "}"
 bloco          ::= "{" { comando } "}"
 
-comando        ::= declaracao | bloco | comando_if | comando_while
-                 | comando_for | comando_return | expressao ";"
+comando        ::= declaracao | bloco | comando_if | comando_while | comando_do
+                 | comando_for | comando_switch | comando_return
+                 | "break" ";" | "continue" ";" | expressao ";"
 comando_if     ::= "if" "(" expressao ")" comando [ "else" comando ]
 comando_while  ::= "while" "(" expressao ")" comando
+comando_do     ::= "do" comando "while" "(" expressao ")" ";"
 comando_for    ::= "for" "(" ( declaracao | expressao ";" ) expressao ";" expressao ")" comando
+comando_switch ::= "switch" "(" expressao ")" "{" { rotulo { comando } } "}"
+rotulo         ::= "case" [ "-" ] ( NUM_INT | CARACTERE ) ":" | "default" ":"
 comando_return ::= "return" [ expressao ] ";"
 
-expressao      ::= ID "=" expressao | ou_logico
+expressao      ::= ou_logico [ "=" expressao ]
 ou_logico      ::= e_logico   { "||" e_logico }
 e_logico       ::= igualdade  { "&&" igualdade }
 igualdade      ::= relacional { ( "==" | "!=" ) relacional }
 relacional     ::= soma       { ( "<" | ">" | "<=" | ">=" ) soma }
 soma           ::= termo      { ( "+" | "-" ) termo }
 termo          ::= unaria     { ( "*" | "/" | "%" ) unaria }
-unaria         ::= ( "-" | "!" ) unaria | posfixa
-posfixa        ::= primaria [ "++" | "--" ]
+unaria         ::= ( "-" | "!" | "*" | "&" ) unaria | posfixa
+posfixa        ::= primaria { "[" expressao "]" | "." ID | "->" ID } [ "++" | "--" ]
 primaria       ::= NUM_INT | NUM_REAL | CARACTERE | TEXTO
                  | ID | ID "(" [ expressao { "," expressao } ] ")"
                  | "(" expressao ")"
 ```
+
+O lado esquerdo do `=` é lido como uma expressão qualquer (`v[i] = 1`,
+`p->x = 2`, `*p = 3`). Quem confere se ele realmente pode receber um valor é
+o semântico.
 
 **Como a precedência funciona:** cada nível da gramática chama o nível de
 baixo. Em `2 + 3 * 4`, a regra `soma` chama `termo`, e `termo` consome
@@ -235,7 +255,7 @@ funda na árvore e é calculada primeiro.
   olhar o token atual para decidir qual regra usar. Só há dois pontos em que
   olhamos à frente:
   - `int soma (` → é uma função; `int soma =` → é uma variável.
-  - `x =` → é uma atribuição; `x +` → é uma expressão.
+  - `struct Ponto {` → é a definição da struct; `struct Ponto p` → é uma variável.
 - Não precisa de ferramenta geradora: é escrito à mão, como pede o trabalho.
 
 ### Recuperação de erros sintáticos (modo pânico)
@@ -252,13 +272,21 @@ só, sem gerar uma avalanche de mensagens repetidas.
 | Verificação | Exemplo de erro |
 |-------------|-----------------|
 | Declaração antes do uso | `y = 5;` sem declarar `y` |
-| Compatibilidade de tipos | `int x = "texto";` |
+| Compatibilidade de tipos | `int x = "texto";`, `int *p = 1.5;` |
 | Redeclaração no mesmo escopo | `int x; int x;` |
 | Escopos aninhados | usar fora do bloco uma variável declarada dentro dele |
 | Quantidade de argumentos | `soma(1)` quando `soma` tem 2 parâmetros |
 | Tipo dos argumentos | `soma(1, "dois")` |
 | Retorno da função | `return 5;` em função `void`, ou `return;` em função `int` |
 | Uso de `%` | `2.5 % 2` (só aceita inteiros) |
+| Lado esquerdo do `=` | `&n = p;`, `5++;`, `v = p;` (vetor inteiro) |
+| Índice de vetor | `v[1.5]`, `v[3]` num vetor de 3 posições, `n[0]` com `n` inteiro |
+| Inicialização de vetor | `int v[3] = {1, 2, 3, 4};`, `char s[3] = "abcd";` |
+| Ponteiros | `*n` com `n` inteiro, `*g` com `g` do tipo `void *`, `p * 2`, `p + 1.5` |
+| Acesso a campo | campo inexistente, `.` num ponteiro, `->` numa struct |
+| Definição de struct | campo repetido, campo `void`, struct que contém a si mesma, struct não declarada |
+| `switch` | expressão não inteira, `case` repetido, mais de um `default` |
+| `break` / `continue` | fora de um laço (ou fora de um `switch`, no caso do `break`) |
 
 Avisos (não impedem a compilação): guardar `float` em `int` e função não-void sem `return`.
 
@@ -269,12 +297,18 @@ Avisos (não impedem a compilação): guardar `float` em `int` e função não-v
 | Arquivo | Resultado esperado |
 |---------|--------------------|
 | `testes/valido/1_valido.c` | passa nas 3 fases |
+| `testes/valido/5_recursos.c` | passa nas 3 fases (vetores, ponteiros, struct, switch, do-while) |
 | `testes/lexico/2_erro_lexico.c` | 6 erros léxicos |
 | `testes/sintatico/3_erro_sintatico.c` | 5 erros sintáticos |
+| `testes/sintatico/7_erro_sintatico_recursos.c` | 5 erros sintáticos |
 | `testes/semantico/4_erro_semantico.c` | 11 erros semânticos e 1 aviso |
+| `testes/semantico/6_erro_recursos.c` | 15 erros semânticos |
 
 ## 8. Limitações
 
-Não há suporte a vetores, ponteiros, `struct`, `switch`, `do-while`,
-`break`/`continue`, várias variáveis na mesma declaração (`int a, b;`) nem
-protótipos de função. Uma função precisa ser definida antes de ser chamada.
+- Não há várias variáveis na mesma declaração (`int a, b;`) nem protótipos de
+  função: uma função precisa ser definida antes de ser chamada.
+- Structs só podem ser definidas fora das funções e não podem ser inicializadas com `{ }`.
+- Vetores têm no máximo 4 dimensões; `{ }` só inicializa vetores de uma dimensão.
+- Só vetores de uma dimensão viram ponteiro: uma matriz não pode ser passada como argumento.
+- Não há `sizeof`, `malloc`, `typedef`, `enum`, `union`, `const`, cast nem os operadores `+=`, `-=`, `?:`.

@@ -49,7 +49,9 @@ static void registrar(const char *fase, int eh_aviso, int linha, int coluna,
     e->linha = linha;
     e->coluna = coluna;
     n = vsnprintf(e->mensagem, sizeof e->mensagem, formato, args);
-    if (n >= (int)sizeof e->mensagem)
+    if (n < 0)
+        snprintf(e->mensagem, sizeof e->mensagem, "(mensagem inválida)");
+    else if (n >= (int)sizeof e->mensagem)
         cortar_mensagem(e->mensagem, sizeof e->mensagem);
 }
 
@@ -59,6 +61,11 @@ void registrar_erro(const char *fase, int linha, int coluna, const char *formato
     va_start(args, formato);
     registrar(fase, 0, linha, coluna, formato, args);
     va_end(args);
+}
+
+void registrar_erro_va(const char *fase, int linha, int coluna, const char *formato, va_list args)
+{
+    registrar(fase, 0, linha, coluna, formato, args);
 }
 
 void registrar_aviso(const char *fase, int linha, int coluna, const char *formato, ...)
